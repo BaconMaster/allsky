@@ -11,6 +11,11 @@ class ALLSKYFOCUSER {
     focusSeries = [];
     focusMoveIndex = 0;
 
+    // Backlash calibration
+    calCount = 0;
+    calResults = [];
+    calBusy = false;
+
     constructor() {
         this.#setupEvents();
         this.#startTimers();
@@ -34,6 +39,21 @@ class ALLSKYFOCUSER {
         $(document).off('click', '#asf-motor-settings-button');
         $(document).on('click', '#asf-motor-settings-button', (e) => {
             this.#openMotorSettings();
+        });
+
+        // Backlash calibration, in the settings dialog
+        $(document).off('click', '#asf-cal-takeup');
+        $(document).on('click', '#asf-cal-takeup', () => this.#calTakeUp());
+        $(document).off('click', '#asf-cal-step');
+        $(document).on('click', '#asf-cal-step', () => this.#calStep());
+        $(document).off('click', '#asf-cal-moved');
+        $(document).on('click', '#asf-cal-moved', () => this.#calMoved());
+        $(document).off('click', '#asf-cal-use');
+        $(document).on('click', '#asf-cal-use', () => this.#calUse());
+        $(document).off('click', '#asf-cal-clear');
+        $(document).on('click', '#asf-cal-clear', () => {
+            this.calResults = [];
+            this.#calShow();
         });
 
         // SAVE in the dialog
@@ -490,6 +510,9 @@ class ALLSKYFOCUSER {
         let slow = '';
         let pins = {};
         let profile = 'custom';
+        let stepType = 'half';
+        let backlash = 0;
+        let approach = 'in';
 
         if (prefill && prefill.type) {
             type = prefill.type;                         // expect "a4988" or "uln2003"
@@ -499,7 +522,14 @@ class ALLSKYFOCUSER {
                 slow = prefill.steps.slow ?? '';
             }
             pins = prefill.pins || {};
+            stepType = prefill.step_type || 'half';
+            backlash = prefill.backlash ?? 0;
+            approach = prefill.approach || 'in';
         }
+
+        $('#asf-step-type').val(stepType);
+        $('#asf-backlash').val(backlash);
+        $('#asf-approach').val(approach);
 
         $('#asf-motor-type').val(type);
         $('#asf-driver-profile').val(profile);
@@ -524,9 +554,11 @@ class ALLSKYFOCUSER {
         if (motorType === 'a4988') {
             $('#asf-a4988-fields').show();
             $('#asf-byj-fields').hide();
+            $('.asf-uln2003-only').hide();
         } else if (motorType === 'uln2003') {
             $('#asf-a4988-fields').hide();
             $('#asf-byj-fields').show();
+            $('.asf-uln2003-only').show();
         }
     }
 
@@ -539,8 +571,13 @@ class ALLSKYFOCUSER {
                 fast: parseInt($('#asf-step-fast').val(), 10) || 0,
                 slow: parseInt($('#asf-step-slow').val(), 10) || 0
             },
+            backlash: parseInt($('#asf-backlash').val(), 10),
+            approach: $('#asf-approach').val(),
             pins: {}
         };
+        if (motorType === 'uln2003') {
+            settings.step_type = $('#asf-step-type').val();
+        }
 
         if (motorType === 'a4988') {
             settings.pins = {
@@ -562,6 +599,9 @@ class ALLSKYFOCUSER {
     #validateMotorSettings(settings) {
         if (settings.steps.fast <= 0 || settings.steps.slow <= 0) {
             return "Step sizes must be positive integers.";
+        }
+        if (isNaN(settings.backlash) || settings.backlash < 0) {
+            return "Backlash must be 0 or a positive whole number of steps.";
         }
         let pins = Object.values(settings.pins);
         if (pins.some((p) => isNaN(p) || p < 0)) {
@@ -596,6 +636,83 @@ class ALLSKYFOCUSER {
                 if (inst) inst.dispose();
                 $(`#${pickerId}-allskygpio`).remove();
             }, { once: true });
+        }
+    }
+
+    // Move without backlash compensation, for the calibration.
+    #calMove(direction, steps) {
+        this.calBusy = true;
+        $('#asf-cal-takeup, #asf-cal-step, #asf-cal-moved').prop('disabled', true);
+        return $.ajax({
+            url: '/focuser/move',
+            type: 'POST',
+            contentType: 'application/json',
+            dataType: 'json',
+            data: JSON.stringify({ direction: direction, steps: steps, speed: 'slow', compensate: false })
+        }).fail((xhr) => {
+            const msg = xhr.responseJSON?.error || xhr.statusText || 'unknown error';
+            alert(`The motor didn't move: ${msg}`);
+        }).always(() => {
+            this.calBusy = false;
+            $('#asf-cal-takeup').prop('disabled', false);
+        });
+    }
+
+    #calApproach() {
+        return $('#asf-approach').val() === 'out' ? 'out' : 'in';
+    }
+
+    #calTakeUp() {
+        if (this.calBusy) return;
+        this.#calMove(this.#calApproach(), 300).done(() => {
+            this.calCount = 0;
+            this.#calShow();
+            $('#asf-cal-step').prop('disabled', false);
+        });
+    }
+
+    #calStep() {
+        if (this.calBusy) return;
+        const chunk = Math.max(1, parseInt($('#asf-cal-chunk').val(), 10) || 1);
+        const back = this.#calApproach() === 'in' ? 'out' : 'in';
+        this.#calMove(back, chunk).done(() => {
+            this.calCount += chunk;
+            this.#calShow();
+            $('#asf-cal-step, #asf-cal-moved').prop('disabled', false);
+        });
+    }
+
+    #calMoved() {
+        if (this.calCount > 0) {
+            this.calResults.push(this.calCount);
+        }
+        this.calCount = 0;
+        $('#asf-cal-step, #asf-cal-moved').prop('disabled', true);
+        this.#calShow();
+    }
+
+    #calSuggested() {
+        if (this.calResults.length === 0) return null;
+        const largest = Math.max(...this.calResults);
+        return Math.max(largest + 4, Math.ceil(largest * 1.25));
+    }
+
+    #calUse() {
+        const suggested = this.#calSuggested();
+        if (suggested !== null) {
+            $('#asf-backlash').val(suggested);
+        }
+    }
+
+    #calShow() {
+        $('#asf-cal-count').text(this.calCount);
+        const suggested = this.#calSuggested();
+        if (suggested === null) {
+            $('#asf-cal-results').text('none yet');
+            $('#asf-cal-use').prop('disabled', true).text('Use largest + margin');
+        } else {
+            $('#asf-cal-results').text(this.calResults.join(', ') + ' steps');
+            $('#asf-cal-use').prop('disabled', false).text(`Use ${suggested} (largest + margin)`);
         }
     }
 
