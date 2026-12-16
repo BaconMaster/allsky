@@ -27,14 +27,19 @@ def load_module_config(module:str='') -> Dict:
                 "type": "uln2003",
                 "profile": "custom",
                 "steps": {"fast": 500, "slow": 50},
-                "pins": {"in1": 20, "in2": 21, "in3": 26, "in4": 19}
+                "pins": {"in1": 20, "in2": 21, "in3": 26, "in4": 19},
+                "step_type": "half",
+                "backlash": 0,
+                "approach": "in"
             }
         }
 
     return data.get(module, {}) if module else data
 
 def save_module_config(module:str, data:Dict) -> bool:
-    settings = load_module_config(module)
+    # Load the whole file, not just this module's part, so the other modules'
+    # settings are kept and this module's settings aren't nested inside themselves.
+    settings = load_module_config()
 
     settings[module] = data
 

@@ -8,12 +8,48 @@ from services.helpers import load_module_config
 
 logger = logging.getLogger(__name__)
 
-def motor_action(motor_type:Literal['a4988', 'byj'] = 'a4988', action:str='move', motor_direction: str = 'in', steps:int = 100, speed: Literal['slow', 'fast'] = 'slow' ) -> Dict|None:
+# Where each ULN2003 motor is in its coil sequence, keyed by its pins.  A new motor
+# object is made for every request, so this has to live outside the object; without
+# it every move would start from the first coil pattern, which makes the rotor jump
+# by up to half a sequence at the start of a move.
+_uln2003_phase: Dict[tuple, int] = {}
+
+
+def opposite(direction: str) -> str:
+    return 'out' if direction == 'in' else 'in'
+
+
+def backlash_settings(motor_config: Dict) -> tuple[int, str]:
+    """ The backlash (in steps) and the direction every move should finish in. """
+    try:
+        backlash = max(0, int(motor_config.get('backlash', 0)))
+    except (TypeError, ValueError):
+        backlash = 0
+    approach = motor_config.get('approach', 'in')
+    if approach not in ('in', 'out'):
+        approach = 'in'
+    return backlash, approach
+
+
+def plan_moves(direction: str, steps: int, backlash: int, approach: str, compensate: bool = True) -> list[tuple[str, int]]:
+    """ Split a move into the moves the motor makes, so it always finishes in the
+    approach direction.  A move against the approach direction goes past the target
+    by the backlash and comes back, so the gears end up pressed the same way every
+    time and a given position always gives the same focus. """
+    if steps <= 0:
+        return []
+    if not compensate or backlash <= 0 or direction == approach:
+        return [(direction, steps)]
+    return [(direction, steps + backlash), (approach, backlash)]
+
+
+def motor_action(motor_type:Literal['a4988', 'byj'] = 'a4988', action:str='move', motor_direction: str = 'in', steps:int = 100, speed: Literal['slow', 'fast'] = 'slow', compensate: bool = True ) -> Dict|None:
 
     motor_config = load_module_config('focuser')
 
     motor_type = motor_config.get('type', 'a4988')
-    
+    step_type = 'full'
+
     if motor_type == 'a4988':
 
         direction_pin = motor_config.get('pins', {}).get('direction', 22)
@@ -24,16 +60,20 @@ def motor_action(motor_type:Literal['a4988', 'byj'] = 'a4988', action:str='move'
         step_delay = 0.0001 if speed == 'fast' else 0.001
         
     if motor_type == 'uln2003':
-        #pins = [17, 27 , 5, 6]
-        
-        in1 = motor_config.get('pins', {}).get('in1', 17)
-        in2 = motor_config.get('pins', {}).get('in2', 27)
-        in3 = motor_config.get('pins', {}).get('in3', 5)
-        in4 = motor_config.get('pins', {}).get('in4', 6)
+        # Same default pins as the default focuser configuration in helpers.py.
+        in1 = motor_config.get('pins', {}).get('in1', 20)
+        in2 = motor_config.get('pins', {}).get('in2', 21)
+        in3 = motor_config.get('pins', {}).get('in3', 26)
+        in4 = motor_config.get('pins', {}).get('in4', 19)
         pins = [in1, in2 , in3, in4]
         
         motor = ULN2003Motor(pins)
-        step_delay = 0.003 if speed == 'fast' else 0.009
+        # Half steps are half the size of full steps (about 0.09 degrees of the
+        # output shaft on a 28BYJ-48), so they give finer focus.
+        step_type = motor_config.get('step_type', 'half')
+        if step_type not in ('half', 'full'):
+            step_type = 'half'
+        step_delay = 0.002 if speed == 'fast' else 0.004
         
     if action == 'enable':
         motor.enable_motor()
@@ -45,9 +85,9 @@ def motor_action(motor_type:Literal['a4988', 'byj'] = 'a4988', action:str='move'
         motor.stop()
         
     if action == 'move':
-        direction = True if motor_direction == 'in' else False
-        
-        motor.motor_go(direction, 'full', steps, step_delay)
+        backlash, approach = backlash_settings(motor_config)
+        for direction, count in plan_moves(motor_direction, steps, backlash, approach, compensate):
+            motor.motor_go(direction == 'in', step_type, count, step_delay)
        
 class StopMotorInterrupt(Exception):
     """ Stop the motor """
@@ -181,10 +221,13 @@ class ULN2003Motor(object):
             step_sequence[7] = [self.gpiopins[3], self.gpiopins[0]]
         elif step_type == "full":  # full stepping.
             step_sequence = list(range(0, 4))
-            step_sequence[0] = [self.gpiopins[0], self.gpiopins[2]]
+            # Two neighbouring coils at a time.  IN1/IN3 and IN2/IN4 are the two halves
+            # of the same winding, so switching on IN1+IN3 or IN2+IN4 cancels out and
+            # leaves the motor without a defined direction.
+            step_sequence[0] = [self.gpiopins[0], self.gpiopins[1]]
             step_sequence[1] = [self.gpiopins[1], self.gpiopins[2]]
-            step_sequence[2] = [self.gpiopins[1], self.gpiopins[3]]
-            step_sequence[3] = [self.gpiopins[0], self.gpiopins[3]]
+            step_sequence[2] = [self.gpiopins[2], self.gpiopins[3]]
+            step_sequence[3] = [self.gpiopins[3], self.gpiopins[0]]
         elif step_type == "wave":  # wave driving
             step_sequence = list(range(0, 4))
             step_sequence[0] = [self.gpiopins[0]]
@@ -196,22 +239,21 @@ class ULN2003Motor(object):
             print(step_type)
             quit()
 
-        #  To run motor in reverse we flip the sequence order.
-        if direction:
-            step_sequence.reverse()
-
-        def display_degree():
-            """ display the degree value at end of run if verbose"""
-            if self.motor_type == "28BYJ":
-                degree = 1.422222
-                print("Size of turn in degrees = {}".format(round(steps/degree, 2)))
-            elif self.motor_type == "Nema":
-                degree = 7.2
-                print("Size of turn in degrees = {}".format(round(steps*degree, 2)))
-            else:
-                # Unknown Motor type
-                print("Warning 201 : Unknown Motor Type : {}".format(self.motor_type))
-                print("Size of turn in degrees = N/A")
+        # Each "step" is one entry of the sequence: one half step or one full step.
+        # Carry on from where the last move left off in the sequence, so the motor
+        # doesn't jump at the start of a move.
+        # The position is kept in half steps, so it carries over when the step type
+        # changes: full step n is half step 2n+1 and wave step n is half step 2n.
+        key = tuple(self.gpiopins)
+        half_phase = _uln2003_phase.get(key, 0)
+        if step_type == "half":
+            phase = half_phase
+        elif step_type == "full":
+            phase = ((half_phase - 1) // 2) % 4
+        else:
+            phase = (half_phase // 2) % 4
+        #  To run motor in reverse we go through the sequence backwards.
+        increment = -1 if direction else 1
 
         def print_status(enabled_pins):
             """   Print status of pins."""
@@ -223,24 +265,32 @@ class ULN2003Motor(object):
                     else:
                         print("GPIO pin off {}".format(pin_print))
 
-        # Iterate through the pins turning them on and off.
+        # Turn the pins on and off for each step.
+        # Always switch the coils off at the end, also when the move is stopped,
+        # so the motor doesn't stay powered and get hot.
         steps_remaining = steps
-        while steps_remaining > 0:
-            for pin_list in step_sequence:
-                print(step_sequence)
+        try:
+            while steps_remaining > 0:
+                if self.stop_motor:
+                    raise StopMotorInterrupt
+                phase = (phase + increment) % len(step_sequence)
+                pin_list = step_sequence[phase]
                 for pin in self.gpiopins:
-                    if self.stop_motor:
-                        raise StopMotorInterrupt
-                    else:
-                        if pin in pin_list:
-                            self.PINS[pin].value = True
-                        else:
-                            self.PINS[pin].value = False
+                    self.PINS[pin].value = pin in pin_list
                 print_status(pin_list)
                 time.sleep(step_delay)
-            steps_remaining -= 1
-        for pin in self.PINS:
-            self.PINS[pin].value= False
+                steps_remaining -= 1
+        except StopMotorInterrupt:
+            logger.info("Motor movement stopped")
+        finally:
+            if step_type == "half":
+                _uln2003_phase[key] = phase
+            elif step_type == "full":
+                _uln2003_phase[key] = 2 * phase + 1
+            else:
+                _uln2003_phase[key] = 2 * phase
+            for pin in self.PINS:
+                self.PINS[pin].value = False
                 
   #      except KeyboardInterrupt:
   #          print("User Keyboard Interrupt : RpiMotorLib: ")

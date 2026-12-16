@@ -82,10 +82,20 @@ def get_image():
 def focuser_move():
     data = request.get_json(silent=True) or {}
     direction = str(data.get("direction", "in")).lower()
-    steps = int(data.get("steps", 0))
+    if direction not in ("in", "out"):
+        return jsonify({"ok": False, "error": "direction must be 'in' or 'out'"}), 400
+    try:
+        steps = int(data.get("steps", 0))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "steps must be a whole number"}), 400
+    if steps < 0:
+        return jsonify({"ok": False, "error": "steps can't be negative"}), 400
     speed = data.get("speed", "slow")
-    
-    motor_action('a4988', 'move', direction, steps, speed)
+    # Moves finish in the approach direction to take out the backlash.  The backlash
+    # calibration turns that off, because it needs to see the play.
+    compensate = data.get("compensate", True) not in (False, "false", "0", 0)
+
+    motor_action('a4988', 'move', direction, steps, speed, compensate)
     return jsonify('ok')
 
 @focuser_bp.route("/enable", methods=["GET"])
@@ -117,6 +127,18 @@ def focuser_settings():
             # Basic validation
             if "type" not in data or "pins" not in data:
                 return jsonify({"ok": False, "error": "Invalid format"}), 400
+
+            try:
+                backlash = int(data.get("backlash", 0))
+            except (TypeError, ValueError):
+                backlash = -1
+            if backlash < 0:
+                return jsonify({"ok": False, "error": "Backlash must be 0 or a positive whole number of steps"}), 400
+            data["backlash"] = backlash
+            if data.get("approach", "in") not in ("in", "out"):
+                return jsonify({"ok": False, "error": "Approach direction must be 'in' or 'out'"}), 400
+            if data.get("step_type", "half") not in ("half", "full"):
+                return jsonify({"ok": False, "error": "Step type must be 'half' or 'full'"}), 400
 
             save_module_config('focuser', data)
             return jsonify({"ok": True, "saved": True})
