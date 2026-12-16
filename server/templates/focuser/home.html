@@ -291,6 +291,86 @@
               </div>
             </div>
 
+            <!-- Step type / backlash -->
+            <div class="row g-3 align-items-end mt-1">
+              <div class="col-md-3 asf-uln2003-only">
+                <label for="asf-step-type" class="form-label">Step type</label>
+                <select id="asf-step-type" class="form-select">
+                  <option value="half" selected>Half steps (finer)</option>
+                  <option value="full">Full steps</option>
+                </select>
+              </div>
+
+              <div class="col-md-3">
+                <label for="asf-backlash" class="form-label">Backlash (steps)</label>
+                <input type="number" class="form-control" id="asf-backlash" min="0" step="1" value="0">
+              </div>
+
+              <div class="col-md-3">
+                <label for="asf-approach" class="form-label">Finish every move going</label>
+                <select id="asf-approach" class="form-select">
+                  <option value="in" selected>In (forward)</option>
+                  <option value="out">Out (back)</option>
+                </select>
+              </div>
+
+              <div class="col-md-3">
+                <button type="button" class="btn btn-outline-secondary w-100" data-bs-toggle="collapse"
+                  data-bs-target="#asf-backlash-calibration" aria-expanded="false"
+                  aria-controls="asf-backlash-calibration">
+                  <i class="fa-solid fa-ruler-horizontal me-1"></i> Measure backlash
+                </button>
+              </div>
+            </div>
+            <div class="form-text">
+              Backlash is the play in the motor's gearbox and in the gears or belt to the lens.
+              Moves against the chosen direction go past the target by this many steps and come
+              back, so the lens always settles from the same side. 0 turns this off.
+            </div>
+
+            <!-- Backlash calibration -->
+            <div id="asf-backlash-calibration" class="collapse mt-3">
+              <div class="card card-body">
+                <p class="mb-2">
+                  Put a mark on the focus ring and one next to it, so you can see the ring start to move.
+                  Save the step type first if you changed it, because the measurement uses the saved one.
+                </p>
+                <ol class="mb-3">
+                  <li>Press <strong>Take up the play</strong>. The ring turns a little in the direction above.</li>
+                  <li>Press <strong>Step back</strong> until the ring starts to move.</li>
+                  <li>Press <strong>Ring moved</strong>. Repeat a few times at different spots on the ring.</li>
+                </ol>
+                <div class="row g-3 align-items-end">
+                  <div class="col-md-3">
+                    <label for="asf-cal-chunk" class="form-label">Steps per press</label>
+                    <input type="number" class="form-control" id="asf-cal-chunk" min="1" max="50" step="1" value="4">
+                  </div>
+                  <div class="col-md-9 d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-secondary asf-disable-when-running" id="asf-cal-takeup">
+                      1. Take up the play
+                    </button>
+                    <button type="button" class="btn btn-secondary asf-disable-when-running" id="asf-cal-step" disabled>
+                      2. Step back
+                    </button>
+                    <button type="button" class="btn btn-success" id="asf-cal-moved" disabled>
+                      3. Ring moved
+                    </button>
+                  </div>
+                </div>
+                <div class="mt-3">
+                  <span>Steps so far: <strong id="asf-cal-count">0</strong></span>
+                  <span class="ms-4">Measured: <strong id="asf-cal-results">none yet</strong></span>
+                </div>
+                <div class="mt-2 d-flex align-items-center gap-2">
+                  <button type="button" class="btn btn-primary btn-sm" id="asf-cal-use" disabled>
+                    Use largest + margin
+                  </button>
+                  <button type="button" class="btn btn-link btn-sm" id="asf-cal-clear">Clear</button>
+                  <span class="form-text m-0">Then press Save.</span>
+                </div>
+              </div>
+            </div>
+
             <!-- A4988 pins -->
             <div id="asf-a4988-fields" class="mt-4">
               <div class="row g-3">
