@@ -1,8 +1,9 @@
 [Unit]
 Description=Allsky API Server
 After=multi-user.target
-Requires=allsky.service
-PartOf=allsky.service
+# allsky.service starts this with its Wants= line.  Don't use Requires= or PartOf=
+# allsky.service here: they stop this server whenever capture is stopped, which
+# takes down the focuser page that asks the user to stop capture.
 After=allsky.service
 
 [Service]
