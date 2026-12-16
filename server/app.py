@@ -92,7 +92,7 @@ from modules.auth import auth_bp
 from modules.dashboard import dashboard_bp
 from modules.webauth import webauth_bp, SimpleUser
 from modules.auth_utils import init_auth_db
-#from modules.focuser import focuser_bp
+from modules.focuser import focuser_bp
 
 secret = init_auth_db()
 
@@ -187,7 +187,7 @@ app.register_blueprint(serial_bp, url_prefix='/serial')
 app.register_blueprint(allsky_bp, url_prefix='/allsky')
 app.register_blueprint(system_bp, url_prefix='/system')
 app.register_blueprint(lightning_bp, url_prefix='/lightning')
-#app.register_blueprint(focuser_bp, url_prefix="/focuser")
+app.register_blueprint(focuser_bp, url_prefix="/focuser")
 
 restore_lightning_monitor()
 
