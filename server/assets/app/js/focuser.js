@@ -180,13 +180,10 @@ class ALLSKYFOCUSER {
             $('.asf-allsky-start').prop('disabled', false);
             $('.asf-allsky-stop').prop('disabled', true);
         }
-        if (this.grabbing) {
-            $('#asf-grab-image').prop('disabled', true);
-            $('#asf-start').prop('disabled', true);        
-        } else {
-            $('#asf-grab-image').prop('disabled', false);
-            $('#asf-start').prop('disabled', false);           
-        }
+        // The focuser can only take its own images while Allsky isn't using the camera.
+        const canGrab = !this.allskyRunning && !this.grabbing;
+        $('#asf-grab-image').prop('disabled', !canGrab);
+        $('#asf-start').prop('disabled', !canGrab);
     }
 
     #updateMotorStatus() {
@@ -253,11 +250,11 @@ class ALLSKYFOCUSER {
                 if (status === 'running') {
                     this.allskyRunning = true;
                     $('#asf-running-alert').removeClass('d-none');
-                    $('#asf-preview-image').addClass('d-none');
+                    this.#startAllskyImagePoll();
                 } else {
                     this.allskyRunning = false;
                     $('#asf-running-alert').addClass('d-none');
-                    $('#asf-preview-image').removeClass('d-none');
+                    this.#stopAllskyImagePoll();
                 }
                 this.#updateUI();
             },
@@ -267,6 +264,45 @@ class ALLSKYFOCUSER {
         });
 
         this.allskyPoller.start(true);
+    }
+
+    /*
+    * While Allsky is running, the camera belongs to it, so use its images:
+    * check for a new one every 2 seconds, show it and add its score to the chart.
+    */
+    #startAllskyImagePoll() {
+        if (this.allskyImageTimer) return;
+        this.allskyImageTime = null;
+        const poll = () => {
+            $.ajax({ type: 'GET', url: '/focuser/allskyimage', dataType: 'json', cache: false })
+                .done((result) => {
+                    if (!result || result.status !== 'OK') {
+                        $('#asf-allsky-image-info').text(result && result.error ? result.error : '');
+                        return;
+                    }
+                    if (result.mtime === this.allskyImageTime) return;
+                    this.allskyImageTime = result.mtime;
+                    const when = new Date(result.mtime * 1000).toLocaleTimeString();
+                    let info = `Image from ${when}, score ${result.focus_score.toFixed(2)}`;
+                    if (typeof result.focus_fwhm === 'number' && isFinite(result.focus_fwhm)) {
+                        info += `, star size ${result.focus_fwhm.toFixed(2)} px`;
+                    }
+                    $('#asf-allsky-image-info').text(info);
+                    this.#setImageSource('#asf-preview-image', result.url, { timeout: 8000, bustCache: true },
+                        () => this.#initialiseMagnifier(), (err) => console.error(err));
+                    this.#pushFocusScore(result.focus_score);
+                })
+                .fail((xhr, status, error) => console.log(error));
+        };
+        poll();
+        this.allskyImageTimer = setInterval(poll, 2000);
+    }
+
+    #stopAllskyImagePoll() {
+        if (this.allskyImageTimer) {
+            clearInterval(this.allskyImageTimer);
+            this.allskyImageTimer = null;
+        }
     }
 
     #setImageSource = (imgTarget, src, {
