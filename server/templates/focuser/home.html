@@ -110,7 +110,7 @@
                 <div class="row">
                   <div class="col-6">
                     <div class="form-floating mb-3">
-                      <input type="number" class="form-control asf-disable-when-running asf-motor-step"
+                      <input type="number" class="form-control asf-motor-step"
                         id="asf-motor-slow-step" name="motor_slow_step" min="1" max="100" step="1" value="5"
                         placeholder="">
                       <label for="asf-motor-slow-step">Slow Steps</label>
@@ -118,7 +118,7 @@
                   </div>
                   <div class="col-6">
                     <div class="form-floating mb-3">
-                      <input type="number" class="form-control asf-disable-when-running asf-motor-step"
+                      <input type="number" class="form-control asf-motor-step"
                         id="asf-motor-fast-step" name="motor_fast_step" min="1" max="2000" step="10" value="10"
                         placeholder="">
                       <label for="asf-motor-fast-step">Fast Steps</label>
@@ -127,24 +127,24 @@
                 </div>
 
                 <div class="d-flex align-items-center gap-2">
-                  <button type="button" class="btn btn-sm btn-success asf-motor-move asf-disable-when-running"
+                  <button type="button" class="btn btn-sm btn-success asf-motor-move" disabled
                     data-direction="out" data-speed="fast" id="asf-motor-fast-back" title="Fast Back">
                     <i class="fa-solid fa-backward-fast"></i>
                   </button>
-                  <button type="button" class="btn btn-sm btn-success asf-motor-move asf-disable-when-running"
+                  <button type="button" class="btn btn-sm btn-success asf-motor-move" disabled
                     data-direction="out" data-speed="slow" id="asf-motor-back" title="Back">
                     <i class="fa-solid fa-backward-step"></i>
                   </button>
-                  <button type="button" class="btn btn-sm btn-success asf-motor-move asf-disable-when-running"
+                  <button type="button" class="btn btn-sm btn-success asf-motor-move" disabled
                     data-direction="in" data-speed="slow" id="asf-motor-forward" title="Forward">
                     <i class="fa-solid fa-forward-step"></i>
                   </button>
-                  <button type="button" class="btn btn-sm btn-success asf-motor-move asf-disable-when-running"
+                  <button type="button" class="btn btn-sm btn-success asf-motor-move" disabled
                     data-direction="in" data-speed="fast" id="asf-motor-fast-forward" title="Fast Forward">
                     <i class="fa-solid fa-forward-fast"></i>
                   </button>
                   <button type="button"
-                    class="btn btn-sm btn-info asf-motor-settings-button asf-disable-when-running ms-auto"
+                    class="btn btn-sm btn-info asf-motor-settings-button ms-auto"
                     id="asf-motor-settings-button" title="Settings">
                     <i class="fa-solid fa-gear"></i>
                   </button>
@@ -220,19 +220,19 @@
 
                 <div class="row mt-3">
                   <div class="col-10 mx-auto d-flex gap-2 justify-content-center">
-                    <button type="button" class="btn btn-primary asf-disable-when-running asf-zoom" data-type="in"
+                    <button type="button" class="btn btn-primary asf-zoom" data-type="in"
                       id="asf-zoom-in" aria-label="Zoom in">
                       <i class="fa-solid fa-magnifying-glass-plus"></i>
                     </button>
-                    <button type="button" class="btn btn-primary asf-disable-when-running asf-zoom" data-type="out"
+                    <button type="button" class="btn btn-primary asf-zoom" data-type="out"
                       id="asf-zoom-out" aria-label="Zoom out">
                       <i class="fa-solid fa-magnifying-glass-minus"></i>
                     </button>
-                    <button type="button" class="btn btn-success asf-disable-when-running asf-zoom" data-type="full"
+                    <button type="button" class="btn btn-success asf-zoom" data-type="full"
                       id="asf-zoom-full" aria-label="Full size">
                       <i class="fa-solid fa-maximize"></i>
                     </button>
-                    <button type="button" class="btn btn-success asf-disable-when-running asf-zoom" data-type="fit"
+                    <button type="button" class="btn btn-success asf-zoom" data-type="fit"
                       id="asf-zoom-fit" aria-label="Fit to view">
                       <i class="fa-solid fa-minimize"></i>
                     </button>
@@ -346,10 +346,10 @@
                     <input type="number" class="form-control" id="asf-cal-chunk" min="1" max="50" step="1" value="4">
                   </div>
                   <div class="col-md-9 d-flex flex-wrap gap-2">
-                    <button type="button" class="btn btn-secondary asf-disable-when-running" id="asf-cal-takeup">
+                    <button type="button" class="btn btn-secondary" id="asf-cal-takeup">
                       1. Take up the play
                     </button>
-                    <button type="button" class="btn btn-secondary asf-disable-when-running" id="asf-cal-step" disabled>
+                    <button type="button" class="btn btn-secondary" id="asf-cal-step" disabled>
                       2. Step back
                     </button>
                     <button type="button" class="btn btn-success" id="asf-cal-moved" disabled>
@@ -471,11 +471,14 @@
 
     <!-- Main -->
     <main class="col p-4">
-      <div id="asf-running-alert" class="alert alert-danger {% if (status.allsky.status|lower) != 'running' %}d-none{% endif %}" role="alert">
-        Allsky is running. Stop it to continue
+      <div id="asf-running-alert" class="alert alert-info {% if (status.allsky.status|lower) != 'running' %}d-none{% endif %}" role="alert">
+        Allsky is running, so this page shows and scores Allsky's own images while you move the motor.
+        For quicker updates, turn on <strong>Focus Mode</strong> in Allsky's settings.
+        To take images from this page instead, stop Allsky.
+        <div class="small mt-1" id="asf-allsky-image-info"></div>
       </div>
       <img src="{{ image_url }}?t={{ time }}"
-        class="img-fluid img-thumbnail {% if (status.allsky.status|lower) == 'running' %}d-none{% endif %}"
+        class="img-fluid img-thumbnail"
         id="asf-preview-image" alt="Captured image">
     </main>
   </div>

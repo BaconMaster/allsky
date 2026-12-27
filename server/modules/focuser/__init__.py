@@ -9,7 +9,9 @@ from modules.auth_utils import api_auth_required
 from services.allsky import get_allsky_status
 from services.motor import motor_action
 from services.camera import get_pi_image, get_zwo_image, get_available_cameras
-from services.helpers import get_camera_image_details, load_module_config, save_module_config
+from services.helpers import get_camera_image_details, load_module_config, save_module_config, \
+    focus_score_laplacian, star_size_fwhm_proxy
+import cv2
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +75,64 @@ def get_image():
 #
 # End Camera control endpoint
 # 
+
+#
+# Allsky's own latest image, for focusing while Allsky is running
+#
+_allsky_image_cache = {"key": None, "result": None}
+
+def _allsky_image_path() -> Path:
+    current_dir = os.environ.get("ALLSKY_CURRENT_DIR") or \
+        str(Path(os.environ.get("ALLSKY_HOME", "~")) / "tmp" / "current_images")
+    filename = "image.jpg"
+    settings_file = os.environ.get("ALLSKY_SETTINGS_FILE")
+    if settings_file:
+        try:
+            filename = json.loads(Path(settings_file).read_text()).get("filename") or filename
+        except (OSError, ValueError):
+            logger.warning("Could not read the image file name from %s", settings_file)
+    return Path(current_dir).expanduser() / filename
+
+@focuser_bp.route("/allskyimage", methods=["GET"])
+@api_auth_required("focuser", "read")
+def allsky_image():
+    """
+    Score the newest image Allsky saved, without touching the camera.
+
+    The score is worked out on the middle half of the image, so overlay text
+    near the edges (time, Focus Mode's metric) doesn't change it.  It is cached
+    until Allsky saves a new image.
+    """
+    path = _allsky_image_path()
+    try:
+        st = path.stat()
+    except OSError:
+        return jsonify({"status": "FAILED", "error": f"No Allsky image yet ({path})"})
+    key = (st.st_mtime_ns, st.st_size)
+    if _allsky_image_cache["key"] == key:
+        return jsonify(_allsky_image_cache["result"])
+
+    image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+    if image is None:
+        # Allsky may be writing the file right now; try again on the next poll.
+        return jsonify({"status": "FAILED", "error": "Allsky's image is being updated"})
+    h, w = image.shape[:2]
+    middle = cv2.cvtColor(image[h // 4: h - h // 4, w // 4: w - w // 4], cv2.COLOR_BGR2GRAY)
+    focus_score = focus_score_laplacian(middle)
+    focus_fwhm = star_size_fwhm_proxy(middle, roi_win=64)
+
+    image_path, image_url = get_camera_image_details("allsky-latest.jpg")
+    cv2.imwrite(str(image_path), image)
+
+    result = {
+        "status": "OK",
+        "url": image_url,
+        "mtime": st.st_mtime,
+        "focus_score": focus_score,
+        "focus_fwhm": None if focus_fwhm != focus_fwhm else focus_fwhm,  # NaN -> None
+    }
+    _allsky_image_cache.update(key=key, result=result)
+    return jsonify(result)
 
 #
 # Motor control endpoint
